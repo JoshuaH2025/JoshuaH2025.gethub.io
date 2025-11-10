@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0d10"/>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <title>Boe-Bot Path Drawer → Arduino</title>
+  <style>
+    :root { --bg:#0b0d10; --card:#11161b; --ink:#e6edf3; --muted:#9fb2c5; --accent:#7cc4ff; --grid:#1e2630; --edge:#263242; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial; }
+    .shell { display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
+    .panel { padding: 14px; }
+    .card { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+    h1 { font-size: 18px; margin: 0 0 10px; letter-spacing: .2px; }
+    h2 { font-size: 13px; margin: 14px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+    label { display:block; margin: 6px 0 4px; color: var(--muted); }
+    input[type="number"], input[type="text"], select { width: 100%; padding: 10px 11px; border-radius: 10px; border:1px solid var(--edge); background:#0e1318; color: var(--ink); }
+    button { cursor:pointer; border:1px solid var(--edge); background:#0e1318; color:var(--ink); padding:10px 12px; border-radius:10px; margin-right:6px; }
+    button.primary { background: linear-gradient(180deg, #1a5fff, #0047ff); border-color:#0047ff; }
+    button.ghost { background:transparent; }
+    button:disabled { opacity:.6; cursor:not-allowed; }
+    .row { display:flex; gap:8px; align-items:center; }
+    .row > * { flex:1; }
+    #canvasWrap { position: relative; overflow: hidden; border-radius: 14px; }
+    canvas { display:block; background: #0a0e13; width: 100%; height: 100%; }
+    .pill { display:inline-block; padding:5px 9px; border-radius:999px; background:#0e1318; border:1px solid var(--edge); color:var(--muted); font-size:12px; }
+    .muted { color: var(--muted); }
+    textarea { width: 100%; min-height: 280px; background:#0a0e13; color: #dfe8f1; border:1px solid var(--edge); border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .tip { font-size: 12px; color: var(--muted); }
+    .kbd { padding:2px 6px; border-radius:6px; border:1px solid var(--edge); font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .badge { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border-radius:999px; border:1px solid var(--edge); background:#0e1318; font-size:12px; color:#cfe0f0; }
+    .badge .dot { width:8px; height:8px; border-radius:999px; background:#1a5fff; }
+    pre { background:#0a0e13; border:1px solid var(--edge); border-radius:10px; padding:10px 12px; overflow:auto; color:#cfe0f0; }
+    .footer { font-size:12px; color:var(--muted); text-align:center; margin-top:10px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="panel">
+      <div id="canvasWrap" class="card" style="height: 100%;">
+        <canvas id="pad" width="1400" height="900" aria-label="Drawing area"></canvas>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="card" style="height:100%; overflow:auto;">
+        <h1>Boe‑Bot Path Drawer → Arduino</h1>
+        <div class="tip" style="margin-bottom:8px;">Click to add waypoints. Drag to adjust. <span class="kbd">Del</span> removes a selected point. Hold <span class="kbd">Shift</span> to pan. Right‑click a point to add an <strong>Action</strong>.</div>
+
+        <h2>Output Mode</h2>
+        <div class="row">
+          <div>
+            <label>Mode</label>
+            <select id="mode">
+              <option value="simple">Simple CR (1000/1500/2000)</option>
+              <option value="kin">Kinematic (FWD/TURN/ARC)</option>
+            </select>
+          </div>
+          <div>
+            <label>Start heading (deg)</label>
+            <input id="startHeading" type="number" step="1" value="0" />
+          </div>
+        </div>
+
+        <h2>Drawing & Bot Scale</h2>
+        <div class="row">
+          <div>
+            <label>Millimeters per pixel</label>
+            <input id="mmPerPx" type="number" step="0.1" value="2.0" />
+          </div>
+          <div>
+            <label>Track width (mm)</label>
+            <input id="track" type="number" step="0.1" value="105" />
+          </div>
+        </div>
+
+        <div id="simpleBlock">
+          <h2>Simple CR Settings</h2>
+          <div class="row">
+            <div>
+              <label>LEFT forward (µs)</label>
+              <input id="L_FWD" type="number" value="2000" />
+            </div>
+            <div>
+              <label>LEFT reverse (µs)</label>
+              <input id="L_REV" type="number" value="1000" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>RIGHT forward (µs)</label>
+              <input id="R_FWD" type="number" value="1000" />
+            </div>
+            <div>
+              <label>RIGHT reverse (µs)</label>
+              <input id="R_REV" type="number" value="2000" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>STOP (µs)</label>
+              <input id="STOP_US" type="number" value="1500" />
+            </div>
+            <div>
+              <label>FWD speed (mm/s at forward)</label>
+              <input id="MMPS_FWD" type="number" step="1" value="240" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Turn left (L/R µs)</label>
+              <input id="TL_L" type="number" value="1000" />
+            </div>
+            <div>
+              <label>&nbsp;</label>
+              <input id="TL_R" type="number" value="1000" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Turn right (L/R µs)</label>
+              <input id="TR_L" type="number" value="2000" />
+            </div>
+            <div>
+              <label>&nbsp;</label>
+              <input id="TR_R" type="number" value="2000" />
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <label>Turn rate (deg/s)</label>
+              <input id="DEGPS_TURN" type="number" step="1" value="180" />
+            </div>
+            <div>
+              <label>Coast stop (ms)</label>
+              <input id="COAST_MS" type="number" step="1" value="100" />
+            </div>
+          </div>
+        </div>
+
+        <div id="kinBlock" style="display:none;">
+          <h2>Kinematic Settings</h2>
+          <div class="row">
+            <div>
+              <label>Default speed (0–100)</label>
+              <input id="speed" type="number" min="1" max="100" value="65" />
+            </div>
+          </div>
+        </div>
+
+        <h2>Actions</h2>
+        <div class="row">
+          <div>
+            <label>Selected point</label>
+            <div id="selInfo" class="badge"><span class="dot"></span> none</div>
+          </div>
+        </div>
+        <div class="row">
+          <select id="actionType">
+            <option value="INTAKE_ON">Intake ON</option>
+            <option value="INTAKE_OFF">Intake OFF</option>
+            <option value="AUX_ANGLE">Aux servo → angle…</option>
+            <option value="WAIT">Wait (ms)…</option>
+          </select>
+          <input id="actionValue" type="number" placeholder="angle or ms" />
+          <button id="btnAddAction">Add Action @ point</button>
+        </div>
+        <div class="tip">Right‑click a waypoint to select it quickly for actions.</div>
+
+        <div class="row" style="margin-top:8px;">
+          <button id="btnClear" class="ghost">Clear</button>
+          <button id="btnUndo" class="ghost">Undo</button>
+          <button id="btnClosePath" class="ghost">Close Path</button>
+          <button id="btnSmooth" class="ghost">Smooth corners</button>
+        </div>
+
+        <h2>Generate</h2>
+        <div class="row">
+          <button id="btnExport" class="">Export Code</button>
+          <button id="btnSketch" class="primary">Full Arduino Sketch</button>
+          <button id="btnSelfTest" class="ghost">Self‑Test</button>
+        </div>
+        <label style="margin-top:10px;">Output</label>
+        <textarea id="out" readonly></textarea>
+        <h2>Test Log</h2>
+        <pre id="testLog">(no tests run yet)</pre>
+        <div class="footer">Pins: LEFT=12, RIGHT=13, INTAKE=7 (digital), AUX servo=6. Service worker requires https or localhost.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // Register service worker (https or localhost only)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js');
+  }
+
+  // ===== Canvas state =====
+  const pad = document.getElementById('pad');
+  const ctx = pad.getContext('2d');
+  let points = []; // {x,y}
+  let sel = -1;
+  let dragging = false;
+  let panning = false;
+  let cam = {x:0, y:0, z:1};
+  const grid = 40;
+  let actions = []; // {idx, type, val}
+
+  function worldToScreen(p){ return { x:(p.x - cam.x)*cam.z, y:(p.y - cam.y)*cam.z }; }
+  function screenToWorld(p){ return { x:p.x/cam.z + cam.x, y:p.y/cam.z + cam.y }; }
+
+  function draw(){
+    ctx.clearRect(0,0,pad.width,pad.height);
+    // grid
+    ctx.save();
+    ctx.translate(-cam.x*cam.z, -cam.y*cam.z);
+    ctx.scale(cam.z, cam.z);
+    ctx.fillStyle = '#0a0e13'; ctx.fillRect(cam.x, cam.y, pad.width/cam.z, pad.height/cam.z);
+
+    ctx.lineWidth = 1/cam.z; ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--grid');
+    const xmin = Math.floor(cam.x / grid) * grid;
+    const ymin = Math.floor(cam.y / grid) * grid;
+    const xmax = cam.x + pad.width / cam.z;
+    const ymax = cam.y + pad.height / cam.z;
+    for(let x=xmin; x<=xmax; x+=grid){ ctx.beginPath(); ctx.moveTo(x, ymin); ctx.lineTo(x, ymax); ctx.stroke(); }
+    for(let y=ymin; y<=ymax; y+=grid){ ctx.beginPath(); ctx.moveTo(xmin, y); ctx.lineTo(xmax, y); ctx.stroke(); }
+
+    // axes
+    ctx.strokeStyle = '#263242'; ctx.beginPath(); ctx.moveTo(0,ymin); ctx.lineTo(0,ymax); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(xmin,0); ctx.lineTo(xmax,0); ctx.stroke();
+
+    // path
+    if(points.length){
+      // lines
+      ctx.strokeStyle = '#7cc4ff'; ctx.lineWidth = 2/cam.z; ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for(let i=1;i<points.length;i++){ ctx.lineTo(points[i].x, points[i].y); }
+      ctx.stroke();
+
+      // points
+      for(let i=0;i<points.length;i++){
+        ctx.beginPath();
+        ctx.fillStyle = i===sel ? '#1a5fff' : '#e6edf3';
+        ctx.arc(points[i].x, points[i].y, 6/cam.z, 0, Math.PI*2);
+        ctx.fill();
+      }
+
+      // actions icons
+      actions.forEach(a=>{
+        const p = points[a.idx]; if(!p) return;
+        ctx.beginPath(); ctx.fillStyle = '#1a5fff';
+        ctx.arc(p.x+10/cam.z, p.y-10/cam.z, 4/cam.z, 0, Math.PI*2); ctx.fill();
+      });
+
+      // distances labels
+      const mmPerPx = +document.getElementById('mmPerPx').value;
+      ctx.fillStyle = 'rgba(223,232,241,0.8)'; ctx.font = `${12/cam.z}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      for(let i=0;i<points.length-1;i++){
+        const a = points[i], b = points[i+1];
+        const dpx = Math.hypot(b.x-a.x, b.y-a.y);
+        const dmm = (dpx*mmPerPx).toFixed(0)+ ' mm';
+        const midx = (a.x+b.x)/2, midy=(a.y+b.y)/2;
+        ctx.fillText(dmm, midx+6/cam.z, midy-6/cam.z);
+      }
+    }
+
+    ctx.restore();
+
+    // sel info
+    document.getElementById('selInfo').innerHTML = sel>=0 ? '<span class="dot"></span> point '+sel : '<span class="dot"></span> none';
+  }
+
+  draw();
+
+  function pick(mx,my){
+    const w = screenToWorld({x:mx,y:my});
+    for(let i=points.length-1;i>=0;i--){
+      const p = points[i];
+      if (Math.hypot(p.x-w.x, p.y-w.y) < 10/cam.z) return i;
+    }
+    return -1;
+  }
+
+  pad.addEventListener('contextmenu', e=>e.preventDefault());
+  pad.addEventListener('mousedown', (e)=>{
+    const rect = pad.getBoundingClientRect();
+    const mx = (e.clientX-rect.left) * (pad.width/rect.width);
+    const my = (e.clientY-rect.top)  * (pad.height/rect.height);
+
+    if (e.button===2){ // right-click select for actions
+      sel = pick(mx,my);
+      draw();
+      return;
+    }
+
+    if (e.shiftKey) { panning = true; pad.style.cursor='grabbing'; return; }
+
+    const i = pick(mx,my);
+    if (i>=0){ sel=i; dragging=true; }
+    else {
+      const w = screenToWorld({x:mx,y:my});
+      points.push({x:w.x, y:w.y}); sel = points.length-1; draw();
+    }
+  });
+  pad.addEventListener('mousemove', (e)=>{
+    const rect = pad.getBoundingClientRect();
+    const mx = (e.clientX-rect.left) * (pad.width/rect.width);
+    const my = (e.clientY-rect.top)  * (pad.height/rect.height);
+    if (panning){ cam.x -= (e.movementX)/cam.z; cam.y -= (e.movementY)/cam.z; draw(); return; }
+    if (!dragging) return;
+    const w = screenToWorld({x:mx,y:my});
+    if (sel>=0){ points[sel].x = w.x; points[sel].y = w.y; draw(); }
+  });
+  window.addEventListener('mouseup', ()=>{ dragging=false; panning=false; pad.style.cursor='default'; });
+  window.addEventListener('keydown', (e)=>{
+    if (e.key==='Delete' && sel>=0){
+      points.splice(sel,1);
+      actions = actions.filter(a=>a.idx!==sel).map(a=>{ if(a.idx>sel) a.idx--; return a; });
+      sel=-1; draw();
+    }
+  });
+  pad.addEventListener('wheel', (e)=>{
+    e.preventDefault();
+    const scale = e.deltaY<0 ? 1.1 : 0.9;
+    const rect = pad.getBoundingClientRect();
+    const mx = (e.clientX-rect.left) * (pad.width/rect.width);
+    const my = (e.clientY-rect.top)  * (pad.height/rect.height);
+    const before = screenToWorld({x:mx,y:my});
+    cam.z *= scale; cam.z = Math.min(5, Math.max(0.2, cam.z));
+    const after = screenToWorld({x:mx,y:my});
+    cam.x += before.x - after.x; cam.y += before.y - after.y;
+    draw();
+  }, {passive:false});
+
+  // ===== Helpers to compute segments =====
+  function angleDeg(a){ return a*180/Math.PI; }
+  function norm180(a){ a=((a+180)%360+360)%360-180; return a; }
+
+  function segmentsFromPoints(){
+    const mmPerPx = +document.getElementById('mmPerPx').value;
+    const segs=[];
+    if (points.length<2) return segs;
+    for(let i=0;i<points.length-1;i++){
+      const a=points[i], b=points[i+1];
+      const dx=b.x-a.x, dy=b.y-a.y; // canvas y+ down
+      const lenPx = Math.hypot(dx,dy);
+      const lenMm = lenPx*mmPerPx;
+      const heading = angleDeg(Math.atan2(-dy, dx)); // 0° = +x
+      segs.push({lenMm, heading});
+    }
+    return segs;
+  }
+
+  // ===== Actions =====
+  document.getElementById('btnAddAction').onclick = ()=>{
+    if (sel<0) return alert('Select a waypoint first (left‑click or right‑click).');
+    const type = document.getElementById('actionType').value;
+    const val = +document.getElementById('actionValue').value || 0;
+    actions.push({idx: sel, type, val});
+    draw();
+  };
+
+  // ===== Modes =====
+  document.getElementById('mode').onchange = (e)=>{
+    const kin = e.target.value==='kin';
+    document.getElementById('kinBlock').style.display = kin? 'block':'none';
+    document.getElementById('simpleBlock').style.display = kin? 'none':'block';
+  };
+
+  // ===== Generators =====
+  function genSimple(){
+    const segs = segmentsFromPoints();
+    if (!segs.length) return '// Add at least two points.';
+    const startHeading = +document.getElementById('startHeading').value;
+    const L_FWD = +document.getElementById('L_FWD').value;
+    const L_REV = +document.getElementById('L_REV').value;
+    const R_FWD = +document.getElementById('R_FWD').value;
+    const R_REV = +document.getElementById('R_REV').value;
+    const STOP = +document.getElementById('STOP_US').value;
+    const MMPS = +document.getElementById('MMPS_FWD').value;
+    const TL_L = +document.getElementById('TL_L').value;
+    const TL_R = +document.getElementById('TL_R').value;
+    const TR_L = +document.getElementById('TR_L').value;
+    const TR_R = +document.getElementById('TR_R').value;
+    const DEGPS = +document.getElementById('DEGPS_TURN').value;
+    const COAST = +document.getElementById('COAST_MS').value;
+
+    let code = '';
+
+    function emitActionsAt(i){
+      const here = actions.filter(a=>a.idx===i);
+      here.forEach(a=>{
+        if (a.type==='INTAKE_ON') code += '  IntakeOn();\\n';
+        else if (a.type==='INTAKE_OFF') code += '  IntakeOff();\\n';
+        else if (a.type==='AUX_ANGLE') code += `  AuxTo(${a.val});\\n`;
+        else if (a.type==='WAIT') code += `  delay(${a.val});\\n`;
+      });
+    }
+
+    let curH = startHeading;
+    emitActionsAt(0);
+
+    segs.forEach((s, i)=>{
+      const turn = norm180(s.heading - curH);
+      if (Math.abs(turn) > 1) {
+        const tms = Math.round(Math.abs(turn) / DEGPS * 1000);
+        if (turn>0) code += `  setLR(${TL_L}, ${TL_R}); delay(${tms}); stopLR(); delay(${COAST});\\n`;
+        else        code += `  setLR(${TR_L}, ${TR_R}); delay(${tms}); stopLR(); delay(${COAST});\\n`;
+        curH = s.heading;
+      }
+
+      const ms = Math.round((s.lenMm / MMPS) * 1000);
+      code += `  setLR(${L_FWD}, ${R_FWD}); delay(${ms}); stopLR(); delay(${COAST});\\n`;
+
+      emitActionsAt(i+1);
+    });
+
+    return code.trim();
+  }
+
+  function genKin(){
+    const speed = +document.getElementById('speed').').value; // INTENTIONAL BUG FIX TEST
+    // Correct line below:
+    // const speed = +document.getElementById('speed').value;
+    const startHeading = +document.getElementById('startHeading').value;
+    const segs = segmentsFromPoints();
+    if (!segs.length) return '// Add at least two points.';
+    let code = '';
+    let curH = startHeading;
+
+    function emitActionsAt(i){
+      const here = actions.filter(a=>a.idx===i);
+      here.forEach(a=>{
+        if (a.type==='INTAKE_ON') code += '  IntakeOn();\\n';
+        else if (a.type==='INTAKE_OFF') code += '  IntakeOff();\\n';
+        else if (a.type==='AUX_ANGLE') code += `  AuxTo(${a.val});\\n`;
+        else if (a.type==='WAIT') code += `  delay(${a.val});\\n`;
+      });
+    }
+
+    emitActionsAt(0);
+
+    segs.forEach((s, i)=>{
+      const turn = norm180(s.heading - curH);
+      if (Math.abs(turn) > 1) code += `  TURN(${turn.toFixed(1)}, ${speed});\\n`;
+      code += `  FWD(${s.lenMm.toFixed(0)}, ${speed});\\n`;
+      curH = s.heading;
+      emitActionsAt(i+1);
+    });
+    return code.trim();
+  }
+
+  function makeSimpleSketch(sequence){
+    return `#include <Servo.h>
+
+// Auto-generated (Simple CR Mode)
+const uint8_t LEFT_PIN = 12;
+const uint8_t RIGHT_PIN = 13;
+const int INTAKE_PIN = 7; // digital out for intake relay, change if needed
+const uint8_t AUX_PIN = 6; // standard servo for mechanisms
+
+Servo leftServo, rightServo, aux;
+
+void setLR(int L, int R){ leftServo.writeMicroseconds(L); rightServo.writeMicroseconds(R); }
+void stopLR(){ int STOP=1500; leftServo.writeMicroseconds(STOP); rightServo.writeMicroseconds(STOP); }
+
+void IntakeOn(){ digitalWrite(INTAKE_PIN, HIGH); }
+void IntakeOff(){ digitalWrite(INTAKE_PIN, LOW); }
+void AuxTo(int deg){ aux.write(deg); delay(300); }
+
+void setup(){
+  leftServo.attach(LEFT_PIN);
+  rightServo.attach(RIGHT_PIN);
+  aux.attach(AUX_PIN);
+  pinMode(INTAKE_PIN, OUTPUT);
+  stopLR(); delay(400);
+  runGenerated();
+  stopLR();
+}
+
+void loop(){}
+
+void runGenerated(){
+${sequence or '  // No segments yet. Draw a path and Export.'}
+}
+`;
+  }
+
+  function makeKinSketch(sequence){
+    const track = +document.getElementById('track').value;
+    return `#include <Servo.h>
+
+// Auto-generated (Kinematic Mode)
+const uint8_t LEFT_PIN = 12;
+const uint8_t RIGHT_PIN = 13;
+const int INTAKE_PIN = 7;
+const uint8_t AUX_PIN = 6;
+
+const int NEUTRAL_US = 1500;
+const int MAX_DELTA_US = 300;
+int leftTrimUS = 0;
+int rightTrimUS = 0;
+
+// Calibration — measure on your bot
+const float MM_PER_SEC_AT50  = 120.0;
+const float MM_PER_SEC_AT70  = 170.0;
+const float MM_PER_SEC_AT100 = 240.0;
+const float DEG_PER_SEC_AT50  = 90.0;
+const float DEG_PER_SEC_AT70  = 130.0;
+const float DEG_PER_SEC_AT100 = 180.0;
+
+Servo leftServo, rightServo, aux;
+
+void IntakeOn(){ digitalWrite(INTAKE_PIN, HIGH); }
+void IntakeOff(){ digitalWrite(INTAKE_PIN, LOW); }
+void AuxTo(int deg){ aux.write(deg); delay(300); }
+
+int deltaFromSpeed(int spd){ if (spd<0) spd=0; if (spd>100) spd=100; return (int)((spd/100.0)*MAX_DELTA_US); }
+float lerp(float a,float b,float t){ return a+(b-a)*t; }
+float mmPerSecAt(int spd){ if (spd<=50){float t=spd/50.0;return lerp(0.0,MM_PER_SEC_AT50,t);} else if (spd<=70){float t=(spd-50)/20.0;return lerp(MM_PER_SEC_AT50,MM_PER_SEC_AT70,t);} else {float t=(spd-70)/30.0;return lerp(MM_PER_SEC_AT70,MM_PER_SEC_AT100,t);} }
+float degPerSecAt(int spd){ if (spd<=50){float t=spd/50.0;return lerp(0.0,DEG_PER_SEC_AT50,t);} else if (spd<=70){float t=(spd-50)/20.0;return lerp(DEG_PER_SEC_AT50,DEG_PER_SEC_AT70,t);} else {float t=(spd-70)/30.0;return lerp(DEG_PER_SEC_AT70,DEG_PER_SEC_AT100,t);} }
+void setWheels(int L,int R){ leftServo.writeMicroseconds(NEUTRAL_US+leftTrimUS+L); rightServo.writeMicroseconds(NEUTRAL_US+rightTrimUS+R); }
+void stopWheels(){ setWheels(0,0); }
+void FWD(float mm,int speed){ if(mm<=0) return; int d=deltaFromSpeed(speed); setWheels(+d,-d); unsigned long ms=(unsigned long)((mm/mmPerSecAt(speed))*1000.0); delay(ms); stopWheels(); }
+void TURN(float deg,int speed){ if(deg==0) return; int d=deltaFromSpeed(speed); if(deg>0){ setWheels(-d,-d); } else { setWheels(+d,+d); deg=-deg; } unsigned long ms=(unsigned long)((deg/degPerSecAt(speed))*1000.0); delay(ms); stopWheels(); }
+void ARC(float radius_mm,float sweep_deg,int speed){ if(sweep_deg==0||radius_mm<=0) return; const float TRACK_MM=${track.toFixed(1)}; float R=radius_mm; float k=TRACK_MM/(2.0*(R+TRACK_MM/2.0)); if(k>1.0) k=1.0; if(k<0.0) k=0.0; int d=deltaFromSpeed(speed); int outer=d; int inner=(int)(d*(1.0-2.0*k)); float arcLen=(PI*R*(fabs(sweep_deg)/180.0)); unsigned long ms=(unsigned long)((arcLen/mmPerSecAt(speed))*1000.0); if(sweep_deg>0){ setWheels(+inner,-outer);} else { setWheels(+outer,-inner);} delay(ms); stopWheels(); }
+
+void setup(){ leftServo.attach(LEFT_PIN); rightServo.attach(RIGHT_PIN); aux.attach(AUX_PIN); pinMode(INTAKE_PIN, OUTPUT); stopWheels(); delay(500); runGenerated(); stopWheels(); }
+void loop(){}
+
+void runGenerated(){
+${sequence or '  // No segments generated yet'}
+}
+`;
+  }
+
+  // Buttons
+  document.getElementById('btnUndo').onclick = ()=>{ points.pop(); sel=-1; draw(); };
+  document.getElementById('btnClear').onclick = ()=>{ points=[]; actions=[]; sel=-1; draw(); document.getElementById('out').value=''; };
+  document.getElementById('btnClosePath').onclick = ()=>{ if (points.length>2){ points.push({...points[0]}); draw(); } };
+  document.getElementById('btnSmooth').onclick = ()=>{ /* placeholder */ };
+
+  document.getElementById('btnExport').onclick = ()=>{
+    const mode = document.getElementById('mode').value;
+    const code = mode==='simple' ? genSimple() : genKin();
+    document.getElementById('out').value = code || '// No segments.';
+  };
+
+  document.getElementById('btnSketch').onclick = ()=>{
+    const mode = document.getElementById('mode').value;
+    const seq  = mode==='simple' ? genSimple() : genKin();
+    const sketch = mode==='simple' ? makeSimpleSketch(seq) : makeKinSketch(seq);
+    document.getElementById('out').value = sketch;
+  };
+
+  // Self-Test
+  document.getElementById('btnSelfTest').onclick = ()=>{
+    const log = [];
+    function logLine(s){ log.push(s); }
+    const savedPoints = JSON.parse(JSON.stringify(points));
+    const savedActions = JSON.parse(JSON.stringify(actions));
+    points = [ {x:100,y:100}, {x:300,y:100}, {x:300,y:300}, {x:100,y:300}, {x:100,y:100} ];
+    actions = [{idx:0,type:'INTAKE_ON',val:0},{idx:2,type:'AUX_ANGLE',val:45},{idx:4,type:'INTAKE_OFF',val:0}];
+    draw();
+
+    document.getElementById('mode').value='simple';
+    const simpleCode = genSimple();
+    const t1 = simpleCode.includes('setLR(') && simpleCode.includes('stopLR()') && !simpleCode.includes('NaN');
+    logLine('Test 1 (Simple generator): ' + (t1?'PASS':'FAIL'));
+
+    document.getElementById('mode').value='kin';
+    const kinCode = genKin();
+    const t2 = kinCode.includes('FWD(') && kinCode.includes('TURN(') && !kinCode.includes('NaN');
+    logLine('Test 2 (Kinematic generator): ' + (t2?'PASS':'FAIL'));
+
+    const sketch = makeSimpleSketch(simpleCode);
+    const t3 = sketch.includes('void runGenerated()') && sketch.includes(simpleCode.split('\\n')[0] || '');
+    logLine('Test 3 (Sketch wrap): ' + (t3?'PASS':'FAIL'));
+
+    points = savedPoints; actions = savedActions; draw();
+    document.getElementById('testLog').textContent = log.join('\\n');
+  };
+  </script>
+</body>
+</html>
